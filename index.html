@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Island Dino Survival</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; overflow: hidden; background: #183820; color: #fff; font: 16px system-ui, sans-serif; }
+    canvas { display: block; width: 100vw; height: 100vh; }
+    #hud { position: fixed; left: 22px; bottom: 22px; display: grid; gap: 8px; z-index: 2; }
+    .bar { width: 220px; height: 20px; border: 2px solid #ffffff88; border-radius: 4px; background: #0009; position: relative; overflow: hidden; }
+    .fill { height: 100%; }
+    #hp { background: #e74c3c; }
+    #st { background: #2ecc71; }
+    .label { position: absolute; left: 8px; top: 0; font-size: 11px; font-weight: bold; text-shadow: 1px 1px 2px #000; }
+    #msg { position: fixed; top: 20px; left: 50%; transform: translateX(-50%); font-weight: bold; text-shadow: 1px 2px 3px #000; color: #ff6961; z-index: 2; }
+    #prompt { position: fixed; top: 58%; left: 50%; transform: translateX(-50%); color: #ffe066; font-weight: bold; text-shadow: 1px 2px 3px #000; z-index: 2; }
+    #screen { position: fixed; inset: 0; z-index: 3; background: #000b; display: flex; align-items: center; justify-content: center; text-align: center; cursor: pointer; }
+    section { max-width: 680px; padding: 24px; }
+    h1 { color: #e67e22; font-size: 40px; margin: 0 0 12px; }
+    p { line-height: 1.7; color: #ddd; }
+    .small { font-size: 13px; color: #bbb; }
+  </style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div id="msg"></div>
+  <div id="prompt"></div>
+  <div id="hud">
+    <div class="bar"><div id="hp" class="fill"></div><span class="label">HEALTH</span></div>
+    <div class="bar"><div id="st" class="fill"></div><span class="label">STAMINA</span></div>
+  </div>
+  <div id="screen">
+    <section>
+      <h1>DESERTED ISLAND: RAPTOR HUNT</h1>
+      <p>Click to play.<br><b>WASD / arrows</b> move · <b>Shift</b> sprint · <b>E</b> eat nearby berries<br><br>Forage to recover. Outrun the raptor or survive its pursuit!</p>
+      <div class="small">Top-down survival prototype · click to pause</div>
+    </section>
+  </div>
+  <script>
+    (() => {
+      const c = document.getElementById('game'), ctx = c.getContext('2d');
+      const screen = document.getElementById('screen'), hpbar = document.getElementById('hp');
+      const stbar = document.getElementById('st'), msg = document.getElementById('msg'), prompt = document.getElementById('prompt');
+      let W = innerWidth, H = innerHeight, D = 1;
+      function resize() {
+        W = innerWidth; H = innerHeight; D = Math.min(devicePixelRatio || 1, 2);
+        c.width = W * D; c.height = H * D; ctx.setTransform(D, 0, 0, D, 0, 0);
+      }
+      addEventListener('resize', resize); resize();
+
+      const world = 1800;
+      const player = { x: 900, y: 900, hp: 100, st: 100, face: 0 };
+      const dino = { x: 1330, y: 690, state: 'patrol', timer: 0, dx: 1, dy: 0 };
+      let started = false, keys = {}, berries = [], trees = [], last = performance.now();
+
+      for (let i = 0; i < 46; i++) {
+        const a = Math.random() * Math.PI * 2, r = 80 + Math.random() * 800;
+        const x = 900 + Math.cos(a) * r, y = 900 + Math.sin(a) * r;
+        if (x > 30 && x < 1770 && y > 30 && y < 1770) berries.push({ x, y, ready: true, t: 0, phase: Math.random() * 6 });
+      }
+      for (let i = 0; i < 110; i++) {
+        const x = 40 + Math.random() * 1720, y = 40 + Math.random() * 1720;
+        if (Math.hypot(x - 900, y - 900) > 105) trees.push({ x, y, r: 9 + Math.random() * 12 });
+      }
+      screen.onclick = () => { started = !started; screen.style.display = started ? 'none' : 'flex'; };
+      addEventListener('keydown', e => {
+        keys[e.code] = true;
+        if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code)) e.preventDefault();
+        if (e.code === 'KeyE' && started) {
+          const b = berries.find(q => q.ready && Math.hypot(q.x - player.x, q.y - player.y) < 58);
+          if (b) { b.ready = false; b.t = 22; player.hp = Math.min(100, player.hp + 25); player.st = Math.min(100, player.st + 35); }
+        }
+      });
+      addEventListener('keyup', e => keys[e.code] = false);
+
+      function circle(x, y, r, color) {
+        ctx.fillStyle = color; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+      }
+      function draw() {
+        const now = performance.now(), dt = Math.min((now - last) / 1000, .05); last = now;
+        if (started) {
+          let mx = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
+          let my = (keys.KeyS || keys.ArrowDown ? 1 : 0) - (keys.KeyW || keys.ArrowUp ? 1 : 0);
+          const len = Math.hypot(mx, my) || 1, moving = !!(mx || my);
+          mx /= len; my /= len;
+          const sprint = moving && (keys.ShiftLeft || keys.ShiftRight) && player.st > 0;
+          const speed = sprint ? 255 : 145;
+          player.x = Math.max(22, Math.min(world - 22, player.x + mx * speed * dt));
+          player.y = Math.max(22, Math.min(world - 22, player.y + my * speed * dt));
+          if (moving) player.face = Math.atan2(my, mx);
+          if (sprint) player.st = Math.max(0, player.st - 24 * dt);
+          else player.st = Math.min(100, player.st + 13 * dt);
+          for (const b of berries) if (!b.ready && (b.t -= dt) <= 0) b.ready = true;
+
+          const dist = Math.hypot(dino.x - player.x, dino.y - player.y);
+          if (dino.state === 'patrol') {
+            if (dist < 330) { dino.state = 'chase'; dino.timer = 0; }
+            else {
+              dino.timer -= dt;
+              if (dino.timer <= 0) { const a = Math.random() * Math.PI * 2; dino.dx = Math.cos(a); dino.dy = Math.sin(a); dino.timer = 1 + Math.random() * 3; }
+              dino.x += dino.dx * 55 * dt; dino.y += dino.dy * 55 * dt;
+            }
+          } else if (dino.state === 'chase') {
+            dino.timer += dt;
+            if (dist > 620 || dino.timer > 12) { dino.state = 'tired'; dino.timer = 4; }
+            else {
+              const a = Math.atan2(player.y - dino.y, player.x - dino.x);
+              dino.dx = Math.cos(a); dino.dy = Math.sin(a);
+              dino.x += dino.dx * 190 * dt; dino.y += dino.dy * 190 * dt;
+              if (dist < 34) player.hp -= 38 * dt;
+              if (player.hp <= 0) {
+                player.hp = 100; player.st = 100; player.x = 900; player.y = 900;
+                dino.x = 1330; dino.y = 690; dino.state = 'patrol';
+                msg.textContent = 'The raptor caught you! Back on your feet.';
+              }
+            }
+          } else if ((dino.timer -= dt) <= 0) dino.state = 'patrol';
+
+          const near = berries.some(b => b.ready && Math.hypot(b.x - player.x, b.y - player.y) < 58);
+          prompt.textContent = near ? '[E] Eat berries' : '';
+          if (dino.state === 'chase') msg.textContent = '⚠ RAPTOR PURSUING! RUN!';
+          else if (dino.state === 'tired') msg.textContent = 'PREDATOR TIRED OUT — YOU ESCAPED!';
+          else if (player.hp === 100 && !msg.textContent.includes('caught')) msg.textContent = '';
+          hpbar.style.width = player.hp + '%'; stbar.style.width = player.st + '%';
+        }
+
+        const camX = world < W ? world / 2 : Math.max(W / 2, Math.min(world - W / 2, player.x));
+        const camY = world < H ? world / 2 : Math.max(H / 2, Math.min(world - H / 2, player.y));
+        ctx.fillStyle = '#387448'; ctx.fillRect(0, 0, W, H);
+        ctx.save(); ctx.translate(W / 2 - camX, H / 2 - camY);
+        ctx.fillStyle = '#326b40'; ctx.fillRect(0, 0, world, world);
+        ctx.strokeStyle = '#ffffff0b'; ctx.lineWidth = 1;
+        for (let x = 0; x < world; x += 80) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, world); ctx.stroke(); }
+        for (let y = 0; y < world; y += 80) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(world, y); ctx.stroke(); }
+        ctx.strokeStyle = '#b9db7855'; ctx.lineWidth = 8; ctx.strokeRect(8, 8, world - 16, world - 16);
+
+        for (const t of trees) {
+          circle(t.x + 4, t.y + 7, t.r, '#203d2a99');
+          circle(t.x, t.y, t.r, '#28603b');
+          circle(t.x - 3, t.y - 4, t.r * .58, '#387a49');
+        }
+        for (const b of berries) {
+          circle(b.x, b.y + 5, 16, '#172c1f88'); circle(b.x, b.y, 16, b.ready ? '#235c36' : '#414b38');
+          if (b.ready) for (let i = 0; i < 5; i++) { const a = i * 1.256 + b.phase; circle(b.x + Math.cos(a) * 10, b.y + Math.sin(a) * 9, 3.8, '#e94349'); }
+        }
+
+        const a = Math.atan2(dino.dy, dino.dx);
+        ctx.save(); ctx.translate(dino.x, dino.y); ctx.rotate(a);
+        ctx.fillStyle = '#604327'; ctx.beginPath(); ctx.ellipse(-2, 3, 22, 15, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#9a6834'; ctx.beginPath(); ctx.ellipse(0, 0, 25, 15, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#b47b3d'; ctx.beginPath(); ctx.ellipse(19, -1, 12, 9, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#e8cc8d'; ctx.beginPath(); ctx.moveTo(-15, 0); ctx.lineTo(-43, -9); ctx.lineTo(-44, 8); ctx.closePath(); ctx.fill();
+        circle(22, -4, 2, '#24190e');
+        ctx.strokeStyle = '#33271a'; ctx.lineWidth = 4; ctx.beginPath();
+        ctx.moveTo(-7, 10); ctx.lineTo(-11, 21); ctx.moveTo(8, 10); ctx.lineTo(9, 21); ctx.stroke(); ctx.restore();
+
+        circle(player.x, player.y + 6, 15, '#14231c88'); circle(player.x, player.y, 13, '#e7d6a5');
+        ctx.save(); ctx.translate(player.x, player.y); ctx.rotate(player.face);
+        ctx.fillStyle = '#f0bd54'; ctx.beginPath(); ctx.moveTo(16, 0); ctx.lineTo(4, -7); ctx.lineTo(4, 7); ctx.closePath(); ctx.fill();
+        ctx.restore(); ctx.restore();
+        requestAnimationFrame(draw);
+      }
+      draw();
+    })();
+  </script>
+</body>
+</html>
